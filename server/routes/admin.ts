@@ -1,0 +1,432 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { config } from '../config.js';
+import {
+  addAudit,
+  adminMetrics,
+  countScans,
+  findLicenseByKey,
+  findLicenseByUser,
+  findUserById,
+  getPayment,
+  getSettings,
+  listAudits,
+  listLicenses,
+  listPayments,
+  listScans,
+  listUsers,
+  saveLicense,
+  updatePayment,
+  updateSettings,
+  type LicenseRecord,
+} from '../db.js';
+import { requireAdmin } from '../auth.js';
+import { cleanText, clientIp, generateLicenseKey, newId } from '../security.js';
+import { proofDigest, safeProofPath } from './payment.js';
+
+const KEY_RE = /^[A-Z0-9][A-Z0-9-]{6,60}$/i;
+
+function licenceView(license: LicenseRecord | undefined) {
+  if (!license) return null;
+  return {
+    id: license.id,
+    key: license.key,
+    status: license.status,
+    lifetime: license.lifetime,
+    source: license.source,
+    issuedAt: license.issuedAt,
+    activatedAt: license.activatedAt,
+    suspendedAt: license.suspendedAt,
+    revokedAt: license.revokedAt,
+    notes: license.notes,
+  };
+}
+
+function issueLifetimeLicense(options: {
+  userId: string;
+  actorEmail: string;
+  notes: string;
+  source: 'MANUAL' | 'PORTAL';
+  key?: string;
+}): LicenseRecord {
+  const now = new Date().toISOString();
+  const existing = findLicenseByUser(options.userId);
+  const key = options.key ?? generateLicenseKey();
+  const record: LicenseRecord = {
+    id: existing?.id ?? newId('lic'),
+    userId: options.userId,
+    key,
+    status: 'ACTIVE',
+    lifetime: true,
+    source: options.source,
+    issuedAt: existing?.issuedAt ?? now,
+    activatedAt: now,
+    suspendedAt: null,
+    revokedAt: null,
+    notes: options.notes,
+    issuedBy: options.actorEmail,
+  };
+  return saveLicense(record);
+}
+
+export function adminRouter(): Router {
+  const router = Router();
+  router.use(requireAdmin);
+
+  router.get('/metrics', (_req, res) => {
+    res.json({
+      metrics: adminMetrics(),
+      priceCents: config.brand.priceCents,
+      geminiConfigured: Boolean(config.geminiApiKey),
+      licensePortalUrl: getSettings().licensePortalUrl,
+      licensePortalSecretConfigured: Boolean(process.env.LICENSE_PORTAL_SECRET),
+    });
+  });
+
+  router.get('/customers', (_req, res) => {
+    const users = listUsers();
+    const payments = listPayments();
+    res.json({
+      customers: users.map((user) => {
+        const license = findLicenseByUser(user.id);
+        const userPayments = payments.filter((p) => p.userId === user.id);
+        return {
+          id: user.id,
+          fullName: user.fullName,
+          email: user.email,
+          whatsapp: user.whatsapp,
+          role: user.role,
+          createdAt: user.createdAt,
+          license: licenceView(license),
+          payments: userPayments.length,
+          latestPaymentStatus: userPayments[0]?.status ?? null,
+          scans: countScans({ userId: user.id }),
+        };
+      }),
+    });
+  });
+
+  router.get('/payments', (req, res) => {
+    const status = typeof req.query.status === 'string' ? req.query.status.toUpperCase() : '';
+    const users = new Map(listUsers().map((u) => [u.id, u]));
+    const rows = listPayments()
+      .filter((p) => (status ? p.status === status : true))
+      .map((p) => {
+        const user = users.get(p.userId);
+        return {
+          ...p,
+          proofFile: undefined,
+          proofDigest: p.proofFile ? proofDigest(p.proofFile) : null,
+          customer: user
+            ? { id: user.id, fullName: user.fullName, email: user.email, whatsapp: user.whatsapp }
+            : null,
+          hasProof: Boolean(p.proofFile),
+        };
+      });
+    res.json({ payments: rows });
+  });
+
+  router.get('/payments/:id/proof', (req, res) => {
+    const payment = getPayment(req.params.id);
+    if (!payment?.proofFile) {
+      res.status(404).json({ error: 'No proof is stored for that payment.', code: 'NOT_FOUND' });
+      return;
+    }
+    const file = safeProofPath(payment.proofFile);
+    if (!file) {
+      res.status(404).json({ error: 'The proof file is no longer available.', code: 'NOT_FOUND' });
+      return;
+    }
+    addAudit({
+      actorId: req.auth!.user.id,
+      actorEmail: req.auth!.user.email,
+      action: 'payment.proof_viewed',
+      target: payment.id,
+      detail: `Viewed proof of payment for ${payment.reference}`,
+      ip: clientIp(req),
+    });
+    res.sendFile(file);
+  });
+
+  router.post('/payments/:id/verify', (req, res) => {
+    const schema = z.object({
+      note: z.string().max(300).optional(),
+      licenseKey: z.string().max(60).optional(),
+    });
+    const parsed = schema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid verification details.', code: 'INVALID_INPUT' });
+      return;
+    }
+    const payment = getPayment(req.params.id);
+    if (!payment) {
+      res.status(404).json({ error: 'Payment not found.', code: 'NOT_FOUND' });
+      return;
+    }
+    if (payment.status === 'VERIFIED') {
+      res.status(409).json({ error: 'This payment has already been verified.', code: 'ALREADY_VERIFIED' });
+      return;
+    }
+    const user = findUserById(payment.userId);
+    if (!user) {
+      res.status(404).json({ error: 'The customer account for this payment no longer exists.', code: 'NOT_FOUND' });
+      return;
+    }
+    const suppliedKey = parsed.data.licenseKey ? cleanText(parsed.data.licenseKey, 60).toUpperCase() : '';
+    if (suppliedKey && !KEY_RE.test(suppliedKey)) {
+      res.status(400).json({ error: 'That licence key format is not valid.', code: 'INVALID_KEY' });
+      return;
+    }
+    if (suppliedKey) {
+      const clash = findLicenseByKey(suppliedKey);
+      if (clash && clash.userId !== user.id) {
+        res.status(409).json({ error: 'That licence key is already assigned to another customer.', code: 'KEY_TAKEN' });
+        return;
+      }
+    }
+
+    const now = new Date().toISOString();
+    updatePayment(payment.id, {
+      status: 'VERIFIED',
+      reviewedAt: now,
+      reviewedBy: req.auth!.user.email,
+      rejectionReason: null,
+      note: cleanText(parsed.data.note, 300) || payment.note,
+    });
+    const license = issueLifetimeLicense({
+      userId: user.id,
+      actorEmail: req.auth!.user.email,
+      notes: `Activated after verified R100 payment ${payment.reference}`,
+      source: suppliedKey ? 'PORTAL' : 'MANUAL',
+      key: suppliedKey || undefined,
+    });
+    addAudit({
+      actorId: req.auth!.user.id,
+      actorEmail: req.auth!.user.email,
+      action: 'payment.verified',
+      target: payment.id,
+      detail: `Verified payment ${payment.reference} for ${user.email}; lifetime licence ${license.key} activated`,
+      ip: clientIp(req),
+    });
+    res.json({ payment: { id: payment.id, status: 'VERIFIED', reviewedAt: now }, license: licenceView(license) });
+  });
+
+  router.post('/payments/:id/reject', (req, res) => {
+    const reason = cleanText(req.body?.reason, 300);
+    if (!reason) {
+      res.status(400).json({ error: 'Give a reason so the customer knows what to fix.', code: 'REASON_REQUIRED' });
+      return;
+    }
+    const payment = getPayment(req.params.id);
+    if (!payment) {
+      res.status(404).json({ error: 'Payment not found.', code: 'NOT_FOUND' });
+      return;
+    }
+    if (payment.status === 'VERIFIED') {
+      res.status(409).json({ error: 'Verified payments cannot be rejected.', code: 'ALREADY_VERIFIED' });
+      return;
+    }
+    const now = new Date().toISOString();
+    updatePayment(payment.id, {
+      status: 'REJECTED',
+      reviewedAt: now,
+      reviewedBy: req.auth!.user.email,
+      rejectionReason: reason,
+    });
+    addAudit({
+      actorId: req.auth!.user.id,
+      actorEmail: req.auth!.user.email,
+      action: 'payment.rejected',
+      target: payment.id,
+      detail: `Rejected payment ${payment.reference}: ${reason}`,
+      ip: clientIp(req),
+    });
+    res.json({ payment: { id: payment.id, status: 'REJECTED', rejectionReason: reason } });
+  });
+
+  router.get('/licenses', (_req, res) => {
+    const users = new Map(listUsers().map((u) => [u.id, u]));
+    res.json({
+      licenses: listLicenses().map((license) => ({
+        ...licenceView(license),
+        customer: users.get(license.userId)
+          ? {
+              id: license.userId,
+              fullName: users.get(license.userId)!.fullName,
+              email: users.get(license.userId)!.email,
+            }
+          : null,
+      })),
+    });
+  });
+
+  router.post('/licenses/generate', (req, res) => {
+    const userId = cleanText(req.body?.userId, 40);
+    const notes = cleanText(req.body?.notes, 300) || 'Lifetime licence generated by administrator';
+    const user = findUserById(userId);
+    if (!user) {
+      res.status(404).json({ error: 'Select a customer to assign the licence to.', code: 'CUSTOMER_REQUIRED' });
+      return;
+    }
+    const existing = findLicenseByUser(user.id);
+    if (existing && existing.status === 'ACTIVE') {
+      res.status(409).json({ error: 'This customer already holds an active lifetime licence.', code: 'LICENSE_EXISTS' });
+      return;
+    }
+    const license = issueLifetimeLicense({
+      userId: user.id,
+      actorEmail: req.auth!.user.email,
+      notes,
+      source: 'MANUAL',
+    });
+    addAudit({
+      actorId: req.auth!.user.id,
+      actorEmail: req.auth!.user.email,
+      action: 'license.generated',
+      target: user.id,
+      detail: `Generated lifetime licence ${license.key} for ${user.email}`,
+      ip: clientIp(req),
+    });
+    res.status(201).json({ license: licenceView(license) });
+  });
+
+  router.post('/licenses/assign', (req, res) => {
+    const userId = cleanText(req.body?.userId, 40);
+    const rawKey = cleanText(req.body?.key, 60).toUpperCase();
+    if (!KEY_RE.test(rawKey)) {
+      res.status(400).json({ error: 'Enter the licence key issued by your portal.', code: 'INVALID_KEY' });
+      return;
+    }
+    const user = findUserById(userId);
+    if (!user) {
+      res.status(404).json({ error: 'Select a customer to assign the licence to.', code: 'CUSTOMER_REQUIRED' });
+      return;
+    }
+    const clash = findLicenseByKey(rawKey);
+    if (clash && clash.userId !== user.id) {
+      res.status(409).json({ error: 'That licence key is already assigned to another customer.', code: 'KEY_TAKEN' });
+      return;
+    }
+    const license = issueLifetimeLicense({
+      userId: user.id,
+      actorEmail: req.auth!.user.email,
+      notes: `Key assigned from the owner's licence portal`,
+      source: 'PORTAL',
+      key: rawKey,
+    });
+    addAudit({
+      actorId: req.auth!.user.id,
+      actorEmail: req.auth!.user.email,
+      action: 'license.assigned',
+      target: user.id,
+      detail: `Assigned portal licence ${rawKey} to ${user.email}`,
+      ip: clientIp(req),
+    });
+    res.json({ license: licenceView(license) });
+  });
+
+  router.post('/licenses/:userId/suspend', (req, res) => {
+    const reason = cleanText(req.body?.reason, 300);
+    if (!reason) {
+      res.status(400).json({ error: 'Give a reason for the suspension.', code: 'REASON_REQUIRED' });
+      return;
+    }
+    const license = findLicenseByUser(req.params.userId);
+    if (!license) {
+      res.status(404).json({ error: 'That customer has no licence.', code: 'NOT_FOUND' });
+      return;
+    }
+    const updated = saveLicense({
+      ...license,
+      status: 'SUSPENDED',
+      suspendedAt: new Date().toISOString(),
+      notes: reason,
+    });
+    addAudit({
+      actorId: req.auth!.user.id,
+      actorEmail: req.auth!.user.email,
+      action: 'license.suspended',
+      target: updated.userId,
+      detail: `Suspended licence ${updated.key}: ${reason}`,
+      ip: clientIp(req),
+    });
+    res.json({ license: licenceView(updated) });
+  });
+
+  router.post('/licenses/:userId/revoke', (req, res) => {
+    const reason = cleanText(req.body?.reason, 300);
+    if (!reason) {
+      res.status(400).json({ error: 'Give a reason for the revocation.', code: 'REASON_REQUIRED' });
+      return;
+    }
+    const license = findLicenseByUser(req.params.userId);
+    if (!license) {
+      res.status(404).json({ error: 'That customer has no licence.', code: 'NOT_FOUND' });
+      return;
+    }
+    const updated = saveLicense({
+      ...license,
+      status: 'REVOKED',
+      revokedAt: new Date().toISOString(),
+      notes: reason,
+    });
+    addAudit({
+      actorId: req.auth!.user.id,
+      actorEmail: req.auth!.user.email,
+      action: 'license.revoked',
+      target: updated.userId,
+      detail: `Revoked licence ${updated.key}: ${reason}`,
+      ip: clientIp(req),
+    });
+    res.json({ license: licenceView(updated) });
+  });
+
+  router.get('/scans', (req, res) => {
+    const limit = Math.min(Number(req.query.limit) || 50, 100);
+    const users = new Map(listUsers().map((u) => [u.id, u]));
+    res.json({
+      scans: listScans({ limit, offset: 0 }).map((scan) => ({
+        ...scan,
+        customerEmail: users.get(scan.userId)?.email ?? 'unknown',
+      })),
+      total: countScans(),
+    });
+  });
+
+  router.get('/audits', (req, res) => {
+    const limit = Math.min(Number(req.query.limit) || 100, 200);
+    res.json({ audits: listAudits(limit) });
+  });
+
+  router.get('/settings', (_req, res) => {
+    res.json({
+      settings: getSettings(),
+      licensePortalSecretConfigured: Boolean(process.env.LICENSE_PORTAL_SECRET),
+      instructions: [
+        'Set LICENSE_PORTAL_URL and LICENSE_PORTAL_SECRET as server environment variables so the portal credentials never reach the browser.',
+        'Automatic portal calls stay disabled until the real API documentation is supplied; use manual key generation and assignment meanwhile.',
+        'Lifetime licences are created without an expiry date and never renew.',
+      ],
+    });
+  });
+
+  router.post('/settings', (req, res) => {
+    const url = cleanText(req.body?.licensePortalUrl, 300);
+    if (url && !/^https:\/\/[^\s]+$/i.test(url)) {
+      res.status(400).json({ error: 'The licence portal URL must start with https://', code: 'INVALID_URL' });
+      return;
+    }
+    const settings = updateSettings({ licensePortalUrl: url }, req.auth!.user.email);
+    addAudit({
+      actorId: req.auth!.user.id,
+      actorEmail: req.auth!.user.email,
+      action: 'settings.updated',
+      target: 'licensePortalUrl',
+      detail: url ? `Licence portal URL set to ${url}` : 'Licence portal URL cleared',
+      ip: clientIp(req),
+    });
+    res.json({ settings });
+  });
+
+  return router;
+}
