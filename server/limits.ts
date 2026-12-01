@@ -1,0 +1,7 @@
+import { RateLimiter } from './security.js';
+
+/** Shared limiters, sized from configuration. */
+export const loginAttemptLimiter = new RateLimiter(12, 15 * 60 * 1000);
+export const scanUserLimiter = new RateLimiter(30, 60 * 60 * 1000);
+export const scanIpLimiter = new RateLimiter(90, 60 * 60 * 1000);
+export const uploadLimiter = new RateLimiter(20, 60 * 60 * 1000);
