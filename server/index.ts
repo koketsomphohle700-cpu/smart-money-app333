@@ -122,7 +122,12 @@ export function createApp(): express.Express {
         },
       }),
     );
-    app.get('/*splat', (_req, res) => {
+    // Express 5 route patterns do not match the bare root path, so serve the
+    // app shell explicitly for "/" and every other non-API GET request.
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+      if (req.path.startsWith('/api/')) return next();
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(clientDir, 'index.html'));
     });
   }
