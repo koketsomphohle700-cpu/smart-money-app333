@@ -79,14 +79,15 @@ describe('commercial customer journey', () => {
     });
     expect([200, 201]).toContain(res.status);
     expect(res.body.user.email).toBe('thabo@example.com');
-    expect(res.body.user.licenseActive).toBe(false);
-    expect(res.body.user.license).toBeNull();
+    expect(res.body.license.status).toBe('NONE');
+    expect(res.body.license.key).toBeNull();
 
     const me = await customer.get('/api/auth/me');
     expect(me.status).toBe(200);
     expect(me.body.user.role).toBe('CUSTOMER');
-    expect(me.body.config.brand.priceCents).toBe(10000);
-    expect(me.body.config.brand.bank.accountNumber).toBe('1745470412');
+    expect(me.body.licenseActive).toBe(false);
+    expect(me.body.priceCents).toBe(10000);
+    expect(me.body.bank.accountNumber).toBe('1745470412');
   });
 
   it('blocks scanning until a lifetime licence is active', async () => {
@@ -107,9 +108,9 @@ describe('commercial customer journey', () => {
     expect(res.body.payment.status).toBe('SUBMITTED');
 
     const me = await customer.get('/api/auth/me');
-    expect(me.body.user.paymentStatus).toBe('SUBMITTED');
-    expect(me.body.user.licenseActive).toBe(false);
-    expect(me.body.user.license).toBeNull();
+    expect(me.body.payments[0].status).toBe('SUBMITTED');
+    expect(me.body.licenseActive).toBe(false);
+    expect(me.body.license.status).toBe('NONE');
   });
 
   it('refuses administrator access to a customer', async () => {
@@ -134,14 +135,14 @@ describe('commercial customer journey', () => {
     expect(verify.status).toBe(200);
 
     const me = await customer.get('/api/auth/me');
-    expect(me.body.user.paymentStatus).toBe('VERIFIED');
-    expect(me.body.user.licenseActive).toBe(true);
-    expect(me.body.user.license.status).toBe('ACTIVE');
-    expect(me.body.user.license.lifetime).toBe(true);
-    expect(me.body.user.license.key).toMatch(/[A-Z0-9-]{8,}/);
-    expect(me.body.user.license.activatedAt).toBeTruthy();
+    expect(me.body.payments[0].status).toBe('VERIFIED');
+    expect(me.body.licenseActive).toBe(true);
+    expect(me.body.license.status).toBe('ACTIVE');
+    expect(me.body.license.lifetime).toBe(true);
+    expect(me.body.license.key).toMatch(/[A-Z0-9-]{8,}/);
+    expect(me.body.license.activatedAt).toBeTruthy();
     // A lifetime licence must never carry an expiry date.
-    expect(me.body.user.license.expiresAt).toBeUndefined();
+    expect(me.body.license.expiresAt).toBeUndefined();
   });
 
   it('scans with real candle data and stores a complete report', async () => {
@@ -153,7 +154,7 @@ describe('commercial customer journey', () => {
       .field('timeframes', 'M30,H1,H4')
       .field('ohlc', JSON.stringify(OHLC));
 
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(201);
     expect(res.body.scan.instrument).toBe('XAUUSD');
     expect(res.body.scan.source).toBe('OHLC');
     const report = res.body.report;
@@ -224,8 +225,8 @@ describe('commercial customer journey', () => {
     expect(rejected.status).toBe(200);
 
     const me = await second.get('/api/auth/me');
-    expect(me.body.user.paymentStatus).toBe('REJECTED');
-    expect(me.body.user.licenseActive).toBe(false);
+    expect(me.body.payments[0].status).toBe('REJECTED');
+    expect(me.body.licenseActive).toBe(false);
 
     const scan = await second
       .post('/api/scan')
@@ -245,8 +246,8 @@ describe('commercial customer journey', () => {
     expect(suspend.status).toBe(200);
 
     const me = await customer.get('/api/auth/me');
-    expect(me.body.user.licenseActive).toBe(false);
-    expect(me.body.user.license.status).toBe('SUSPENDED');
+    expect(me.body.licenseActive).toBe(false);
+    expect(me.body.license.status).toBe('SUSPENDED');
 
     const scan = await customer
       .post('/api/scan')
