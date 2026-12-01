@@ -98,7 +98,7 @@ export default function Pay() {
                   </div>
                   <div>
                     <dt>Account number</dt>
-                    <dd className="mono gold">{bank?.accountNumber ?? '1745470412'}</dd>
+                    <dd className="mono gold">{bank?.accountNumber ?? '1735470412'}</dd>
                   </div>
                   <div>
                     <dt>Amount</dt>

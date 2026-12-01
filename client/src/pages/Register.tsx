@@ -45,7 +45,7 @@ export default function Register() {
                 <strong className="small gold">What happens next</strong>
                 <ol className="small muted" style={{ paddingLeft: '1.1rem', margin: 0 }}>
                   <li>Account created with a pending licence.</li>
-                  <li>You pay R100 to Capitec 1745470412.</li>
+                  <li>You pay R100 to Capitec 1735470412.</li>
                   <li>Upload the receipt and send the WhatsApp confirmation.</li>
                   <li>Administrator verifies and your licence activates.</li>
                 </ol>

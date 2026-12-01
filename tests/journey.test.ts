@@ -87,7 +87,7 @@ describe('commercial customer journey', () => {
     expect(me.body.user.role).toBe('CUSTOMER');
     expect(me.body.licenseActive).toBe(false);
     expect(me.body.priceCents).toBe(10000);
-    expect(me.body.bank.accountNumber).toBe('1745470412');
+    expect(me.body.bank.accountNumber).toBe('1735470412');
   });
 
   it('blocks scanning until a lifetime licence is active', async () => {

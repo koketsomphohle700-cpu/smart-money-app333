@@ -32,7 +32,7 @@ export const config = {
     whatsappDisplay: '+27 66 121 8299',
     bank: {
       name: 'CAPITEC BANK',
-      accountNumber: '1745470412',
+      accountNumber: '1735470412',
       accountType: 'Immediate payment / EFT',
       amountLabel: 'R100.00',
       referenceHint: 'Your full name or your unique payment reference',
