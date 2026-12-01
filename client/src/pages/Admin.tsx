@@ -12,7 +12,7 @@ interface CustomerRow {
   whatsapp: string;
   role: 'CUSTOMER' | 'ADMIN';
   createdAt: string;
-  license: { key: string; status: string; lifetime: boolean; activatedAt: string | null } | null;
+  license: { key: string | null; status: string; lifetime: boolean; activatedAt: string | null } | null;
   payments: number;
   latestPaymentStatus: string | null;
   scans: number;
