@@ -1,5 +1,6 @@
 import { clamp, priceDecimals, round } from './indicators.js';
 import { scoreConfidence, trendStrengthFrom } from './confidence.js';
+import { sortTimeframes } from './types.js';
 import type {
   ConfidenceBreakdown,
   Direction,
@@ -316,7 +317,7 @@ export function confluenceSummary(
   bias: Direction,
   zones: FusedZone[],
 ): { timeframes: Timeframe[]; alignment: number; note: string } {
-  const distinct = [...new Set(timeframes)].sort((a, b) => a.localeCompare(b));
+  const distinct = sortTimeframes([...new Set(timeframes)]);
   if (distinct.length === 0) {
     return { timeframes: [], alignment: 0, note: 'No timeframe data was supplied, so no confluence is claimed.' };
   }
