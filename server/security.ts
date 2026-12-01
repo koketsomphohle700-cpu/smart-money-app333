@@ -28,6 +28,18 @@ export function verifyPassword(password: string, stored: string): boolean {
   return crypto.timingSafeEqual(derived, expectedBuf);
 }
 
+/**
+ * Constant-time comparison for a server-held secret (for example the
+ * administrator portal password from the environment). Both sides are hashed
+ * first so the comparison cannot leak the secret's length or prefix.
+ */
+export function secretEquals(candidate: string, expected: string): boolean {
+  if (!candidate || !expected) return false;
+  const left = crypto.createHash('sha256').update(candidate, 'utf8').digest();
+  const right = crypto.createHash('sha256').update(expected, 'utf8').digest();
+  return crypto.timingSafeEqual(left, right);
+}
+
 /* ------------------------------------------------------------------ *
  * Tokens and identifiers
  * ------------------------------------------------------------------ */

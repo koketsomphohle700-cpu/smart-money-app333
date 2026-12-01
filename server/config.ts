@@ -22,6 +22,9 @@ export const config = {
   geminiTimeoutMs: int(process.env.GEMINI_TIMEOUT_MS, 45_000),
   adminEmail: (process.env.ADMIN_EMAIL ?? '').trim().toLowerCase(),
   adminPassword: process.env.ADMIN_PASSWORD ?? '',
+  // Secret for the administrator sign-in portal. Falls back to ADMIN_PASSWORD so
+  // a single configured secret still unlocks the portal. Never sent to the client.
+  adminPortalPassword: (process.env.ADMIN_PORTAL_PASSWORD ?? process.env.ADMIN_PASSWORD ?? '').trim(),
   brand: {
     name: 'S&R Intelligence AI',
     tagline: 'Multi-timeframe precision. Smart money intelligence.',
