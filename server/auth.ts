@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { config } from './config.js';
 import {
   createSession,
+  deleteSession,
   findLicenseByUser,
   findSessionByTokenHash,
   findUserById,
@@ -65,19 +66,8 @@ export function issueSession(req: Request, res: Response, user: UserRecord): voi
 }
 
 export function destroySession(req: Request, res: Response): void {
-  if (req.auth) {
-    const { deleteSession } = requireDb();
-    deleteSession(req.auth.sessionTokenHash);
-  }
+  if (req.auth) deleteSession(req.auth.sessionTokenHash);
   clearSessionCookie(res, config.sessionCookie);
-}
-
-// Kept as a function so the module graph stays acyclic for tests.
-function requireDb() {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  return { deleteSession: (hash: string) => import('./db.js').then((m) => m.deleteSession(hash)) } as unknown as {
-    deleteSession: (hash: string) => void;
-  };
 }
 
 export function requireUser(req: Request, res: Response, next: NextFunction): void {
