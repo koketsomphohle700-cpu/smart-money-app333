@@ -169,9 +169,13 @@ export function initDb(): void {
       const raw = JSON.parse(fs.readFileSync(config.dbFile, 'utf8')) as Partial<Database>;
       db = { ...emptyDb(), ...raw };
       // Older documents predate some collections; never leave one undefined.
-      for (const collection of ['users', 'licenses', 'keys', 'payments', 'scans', 'audits', 'sessions'] as const) {
-        if (!Array.isArray(db[collection])) (db as Record<string, unknown>)[collection] = [];
-      }
+      db.users = Array.isArray(raw.users) ? raw.users : [];
+      db.licenses = Array.isArray(raw.licenses) ? raw.licenses : [];
+      db.keys = Array.isArray(raw.keys) ? raw.keys : [];
+      db.payments = Array.isArray(raw.payments) ? raw.payments : [];
+      db.scans = Array.isArray(raw.scans) ? raw.scans : [];
+      db.audits = Array.isArray(raw.audits) ? raw.audits : [];
+      db.sessions = Array.isArray(raw.sessions) ? raw.sessions : [];
       db.settings = { ...emptyDb().settings, ...(raw.settings ?? {}) };
     } catch (error) {
       // Keep the corrupt file for forensics instead of silently discarding records.
