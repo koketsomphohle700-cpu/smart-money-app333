@@ -47,26 +47,91 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
+interface RawUser {
+  id: string;
+  fullName: string;
+  email: string;
+  whatsapp: string;
+  role: 'CUSTOMER' | 'ADMIN';
+  createdAt: string;
+}
+
+interface RawLicense {
+  id: string;
+  key: string;
+  status: 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
+  lifetime: boolean;
+  source: 'MANUAL' | 'PORTAL';
+  issuedAt: string;
+  activatedAt: string | null;
+  suspendedAt?: string | null;
+  revokedAt?: string | null;
+  notes?: string;
+}
+
+interface RawSession {
+  user: RawUser | null;
+  license: RawLicense | null;
+  licenseActive?: boolean;
+  payments?: { status: string }[];
+}
+
+function toUser(raw: RawSession): User | null {
+  if (!raw.user) return null;
+  const latest = raw.payments?.[0]?.status ?? null;
+  const paymentStatus: User['paymentStatus'] =
+    latest === 'VERIFIED' || latest === 'REJECTED' || latest === 'SUBMITTED' ? latest : 'NONE';
+  return {
+    ...raw.user,
+    license: raw.license ?? null,
+    licenseActive: Boolean(raw.licenseActive ?? (raw.license?.status === 'ACTIVE' && raw.license.lifetime)),
+    paymentStatus,
+    scans: 0,
+  };
+}
+
+export interface PaymentInstructions {
+  priceCents: number;
+  priceLabel: string;
+  currency: string;
+  bank: AppConfig['brand']['bank'];
+  whatsapp: string;
+  whatsappDisplay: string;
+  instructions: string[];
+  securityNote: string;
+}
+
+export interface ProofResult {
+  payment: { id: string; reference: string; status: string; submittedAt: string };
+  whatsappUrl: string;
+  message: string;
+}
+
 export const api = {
   config: () => request<AppConfig>('/api/config'),
 
-  me: () => request<{ user: User | null }>('/api/auth/me'),
-  register: (body: { fullName: string; email: string; password: string; whatsapp: string }) =>
-    request<{ user: User }>('/api/auth/register', { method: 'POST', body: JSON.stringify(body) }),
-  login: (body: { email: string; password: string }) =>
-    request<{ user: User }>('/api/auth/login', { method: 'POST', body: JSON.stringify(body) }),
+  me: async () => {
+    const raw = await request<RawSession>('/api/auth/me');
+    return { user: toUser(raw) };
+  },
+  register: async (body: { fullName: string; email: string; password: string; whatsapp: string }) => {
+    const raw = await request<RawSession>('/api/auth/register', { method: 'POST', body: JSON.stringify(body) });
+    return { user: toUser(raw) as User };
+  },
+  login: async (body: { email: string; password: string }) => {
+    const raw = await request<RawSession>('/api/auth/login', { method: 'POST', body: JSON.stringify(body) });
+    return { user: toUser(raw) as User };
+  },
   logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
 
-  payments: () => request<{ payments: Payment[]; bank: AppConfig['brand']['bank']; whatsappUrl: string }>('/api/payments'),
-  submitPayment: (form: FormData) => request<{ payment: Payment }>('/api/payments', { method: 'POST', body: form }),
-  whatsappLink: (paymentId: string) =>
-    request<{ whatsappUrl: string }>(`/api/payments/${paymentId}/whatsapp`, { method: 'POST' }),
+  paymentInstructions: () => request<PaymentInstructions>('/api/payments/instructions'),
+  myPayments: () => request<{ payments: Payment[] }>('/api/payments/mine'),
+  submitProof: (form: FormData) => request<ProofResult>('/api/payments/proof', { method: 'POST', body: form }),
 
-  scan: (form: FormData) =>
-    request<{ scan: ScanRecord; report: AnalysisReport }>('/api/scan', { method: 'POST', body: form }),
+  scan: (form: FormData) => request<{ scan: ScanRecord; report: AnalysisReport }>('/api/scan', { method: 'POST', body: form }),
   scans: (limit = 20, offset = 0) =>
     request<{ scans: ScanRecord[]; total: number }>(`/api/scans?limit=${limit}&offset=${offset}`),
-  scanById: (id: string) => request<{ scan: ScanRecord; report: AnalysisReport }>(`/api/scans/${id}`),
+  scanById: (id: string) => request<{ scan: ScanRecord; report: AnalysisReport }>(`/api/scans/${encodeURIComponent(id)}`),
 
   adminMetrics: () =>
     request<{
@@ -78,40 +143,52 @@ export const api = {
     }>('/api/admin/metrics'),
   adminCustomers: () =>
     request<{
-      customers: (User & { payments: number; latestPaymentStatus: string | null })[];
+      customers: {
+        id: string;
+        fullName: string;
+        email: string;
+        whatsapp: string;
+        role: 'CUSTOMER' | 'ADMIN';
+        createdAt: string;
+        license: RawLicense | null;
+        payments: number;
+        latestPaymentStatus: string | null;
+        scans: number;
+      }[];
     }>('/api/admin/customers'),
-  adminPayments: () => request<{ payments: Payment[] }>('/api/admin/payments'),
+  adminPayments: (status?: string) =>
+    request<{ payments: Payment[] }>(`/api/admin/payments${status ? `?status=${status}` : ''}`),
   verifyPayment: (id: string, body: { note?: string; licenseKey?: string }) =>
-    request<{ payment: { id: string; status: string }; license: { key: string } | null }>(
-      `/api/admin/payments/${id}/verify`,
+    request<{ payment: { id: string; status: string }; license: RawLicense | null }>(
+      `/api/admin/payments/${encodeURIComponent(id)}/verify`,
       { method: 'POST', body: JSON.stringify(body) },
     ),
   rejectPayment: (id: string, reason: string) =>
-    request<{ payment: { id: string; status: string } }>(`/api/admin/payments/${id}/reject`, {
+    request<{ payment: { id: string; status: string } }>(`/api/admin/payments/${encodeURIComponent(id)}/reject`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
   adminLicenses: () =>
-    request<{ licenses: { key: string; status: string; userId?: string; customer: { id: string; fullName: string; email: string } | null }[] }>(
+    request<{ licenses: (RawLicense & { customer: { id: string; fullName: string; email: string } | null })[] }>(
       '/api/admin/licenses',
     ),
   generateLicense: (userId: string, notes?: string) =>
-    request<{ license: { key: string } }>('/api/admin/licenses/generate', {
+    request<{ license: RawLicense }>('/api/admin/licenses/generate', {
       method: 'POST',
       body: JSON.stringify({ userId, notes }),
     }),
   assignLicense: (userId: string, key: string) =>
-    request<{ license: { key: string } }>('/api/admin/licenses/assign', {
+    request<{ license: RawLicense }>('/api/admin/licenses/assign', {
       method: 'POST',
       body: JSON.stringify({ userId, key }),
     }),
   suspendLicense: (userId: string, reason: string) =>
-    request<{ license: { key: string } }>(`/api/admin/licenses/${userId}/suspend`, {
+    request<{ license: RawLicense }>(`/api/admin/licenses/${encodeURIComponent(userId)}/suspend`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
   revokeLicense: (userId: string, reason: string) =>
-    request<{ license: { key: string } }>(`/api/admin/licenses/${userId}/revoke`, {
+    request<{ license: RawLicense }>(`/api/admin/licenses/${encodeURIComponent(userId)}/revoke`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
@@ -137,4 +214,17 @@ export function formatDate(value: string | null | undefined): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
   return date.toLocaleString('en-ZA', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+export function copyText(value: string): Promise<void> {
+  if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(value);
+  const area = document.createElement('textarea');
+  area.value = value;
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.appendChild(area);
+  area.select();
+  document.execCommand('copy');
+  document.body.removeChild(area);
+  return Promise.resolve();
 }

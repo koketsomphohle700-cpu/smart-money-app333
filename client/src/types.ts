@@ -161,10 +161,12 @@ export interface User {
     source: 'MANUAL' | 'PORTAL';
     issuedAt: string;
     activatedAt: string | null;
-    notes: string;
+    suspendedAt?: string | null;
+    revokedAt?: string | null;
+    notes?: string;
   } | null;
   licenseActive: boolean;
-  paymentStatus: 'NONE' | 'PENDING' | 'VERIFIED' | 'REJECTED';
+  paymentStatus: 'NONE' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED';
   scans: number;
 }
 
@@ -172,14 +174,16 @@ export interface Payment {
   id: string;
   reference: string;
   amountCents: number;
-  status: 'PENDING' | 'VERIFIED' | 'REJECTED';
-  createdAt: string;
+  status: 'SUBMITTED' | 'VERIFIED' | 'REJECTED';
+  submittedAt?: string;
+  createdAt?: string;
   reviewedAt: string | null;
-  reviewedBy: string | null;
+  reviewedBy?: string | null;
   rejectionReason: string | null;
-  note: string | null;
+  note?: string | null;
   hasProof?: boolean;
   proofName?: string | null;
+  proofDigest?: string | null;
   customer?: { id: string; fullName: string; email: string; whatsapp: string } | null;
 }
 
