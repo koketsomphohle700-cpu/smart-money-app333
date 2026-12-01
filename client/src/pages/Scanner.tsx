@@ -29,6 +29,7 @@ export default function Scanner() {
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
 
   const licenceBlocked = !user?.licenseActive;
 
@@ -240,13 +241,15 @@ export default function Scanner() {
                   <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" stroke="#d9b25f" strokeWidth="1.6" strokeLinecap="round" />
                   <path d="M4 15v3a2 2 0 002 2h12a2 2 0 002-2v-3" stroke="#9b9baa" strokeWidth="1.6" strokeLinecap="round" />
                 </svg>
-                <strong className="small">Tap to upload chart screenshots</strong>
-                <span className="tiny muted">Drag and drop or use your phone camera · PNG, JPG, WebP · up to {maxImages}</span>
+                <strong className="small">Tap to choose screenshots from your gallery</strong>
+                <span className="tiny muted">
+                  Opens your phone gallery for images you already captured · drag and drop on desktop · PNG, JPG, WebP · up
+                  to {maxImages}
+                </span>
                 <input
                   ref={inputRef}
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
-                  capture="environment"
                   multiple
                   hidden
                   onChange={(e: ChangeEvent<HTMLInputElement>) => {
@@ -254,6 +257,39 @@ export default function Scanner() {
                     e.target.value = '';
                   }}
                 />
+                <input
+                  ref={cameraRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  hidden
+                  onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                    addFiles(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+                <div className="row gap-sm wrap" style={{ justifyContent: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-gold btn-sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      inputRef.current?.click();
+                    }}
+                  >
+                    Choose from gallery
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      cameraRef.current?.click();
+                    }}
+                  >
+                    Take a photo
+                  </button>
+                </div>
               </div>
 
               {shots.length > 0 && (

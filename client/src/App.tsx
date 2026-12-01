@@ -10,6 +10,7 @@ import Report from './pages/Report';
 import History from './pages/History';
 import Admin from './pages/Admin';
 import AdminLogin from './pages/AdminLogin';
+import Activate from './pages/Activate';
 import { Shell } from './components/Layout';
 
 function Loading() {
@@ -86,6 +87,14 @@ export default function App() {
         element={
           <Protected>
             <History />
+          </Protected>
+        }
+      />
+      <Route
+        path="/app/activate"
+        element={
+          <Protected>
+            <Activate />
           </Protected>
         }
       />

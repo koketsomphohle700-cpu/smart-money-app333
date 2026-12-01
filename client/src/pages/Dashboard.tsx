@@ -92,6 +92,7 @@ export default function Dashboard() {
                     administrator will activate a permanent licence.
                   </p>
                   <Link className="btn btn-gold" to="/pay">Pay {money(price)} / upload proof</Link>
+                  <Link className="btn btn-ghost" to="/app/activate">I already have a licence key</Link>
                 </div>
               )}
               {user.paymentStatus === 'SUBMITTED' && (

@@ -5,20 +5,25 @@ import {
   addAudit,
   adminMetrics,
   countScans,
+  createKey,
   createUser,
+  findKeyByValue,
   findLicenseByKey,
   findLicenseByUser,
   findUserByEmail,
   findUserById,
+  getKey,
   getPayment,
   getSettings,
   listAudits,
+  listKeys,
   listLicenses,
   listPayments,
   listScans,
   listUsers,
   saveLicense,
   updatePayment,
+  updateKey,
   updateSettings,
   updateUser,
   type LicenseRecord,
@@ -27,52 +32,10 @@ import {
 import { issueSession, publicLicense, publicUser, requireAdmin } from '../auth.js';
 import { cleanText, clientIp, generateLicenseKey, hashPassword, newId, secretEquals } from '../security.js';
 import { adminPortalLimiter } from '../limits.js';
+import { issueLifetimeLicense, licenceView } from '../licence.js';
 import { proofDigest, safeProofPath } from './payment.js';
 
 const KEY_RE = /^[A-Z0-9][A-Z0-9-]{6,60}$/i;
-
-function licenceView(license: LicenseRecord | undefined) {
-  if (!license) return null;
-  return {
-    id: license.id,
-    key: license.key,
-    status: license.status,
-    lifetime: license.lifetime,
-    source: license.source,
-    issuedAt: license.issuedAt,
-    activatedAt: license.activatedAt,
-    suspendedAt: license.suspendedAt,
-    revokedAt: license.revokedAt,
-    notes: license.notes,
-  };
-}
-
-function issueLifetimeLicense(options: {
-  userId: string;
-  actorEmail: string;
-  notes: string;
-  source: 'MANUAL' | 'PORTAL';
-  key?: string;
-}): LicenseRecord {
-  const now = new Date().toISOString();
-  const existing = findLicenseByUser(options.userId);
-  const key = options.key ?? generateLicenseKey();
-  const record: LicenseRecord = {
-    id: existing?.id ?? newId('lic'),
-    userId: options.userId,
-    key,
-    status: 'ACTIVE',
-    lifetime: true,
-    source: options.source,
-    issuedAt: existing?.issuedAt ?? now,
-    activatedAt: now,
-    suspendedAt: null,
-    revokedAt: null,
-    notes: options.notes,
-    issuedBy: options.actorEmail,
-  };
-  return saveLicense(record);
-}
 
 const portalSchema = z.object({ password: z.string().min(1).max(200) });
 
@@ -348,6 +311,89 @@ export function adminRouter(): Router {
       ip: clientIp(req),
     });
     res.json({ payment: { id: payment.id, status: 'REJECTED', rejectionReason: reason } });
+  });
+
+  /**
+   * Handout keys: generated here, redeemed by the customer in their own UI.
+   */
+  router.get('/keys', (_req, res) => {
+    res.json({
+      keys: listKeys().map((record) => ({
+        id: record.id,
+        key: record.key,
+        status: record.status,
+        createdAt: record.createdAt,
+        createdBy: record.createdBy,
+        usedBy: record.usedBy,
+        usedAt: record.usedAt,
+        note: record.note,
+      })),
+    });
+  });
+
+  router.post('/keys', (req, res) => {
+    const requested = Number(req.body?.count ?? 1);
+    const count = Math.min(Math.max(Number.isFinite(requested) ? Math.trunc(requested) : 1, 1), 20);
+    const note = cleanText(req.body?.note, 200) || 'Handout licence key';
+    const now = new Date().toISOString();
+    const created = Array.from({ length: count }, () => {
+      const key = generateLicenseKey();
+      return createKey({
+        id: newId('key'),
+        key,
+        status: 'UNUSED',
+        createdAt: now,
+        createdBy: req.auth!.user.email,
+        usedBy: null,
+        usedAt: null,
+        note,
+      });
+    });
+    addAudit({
+      actorId: req.auth!.user.id,
+      actorEmail: req.auth!.user.email,
+      action: 'license.keys_generated',
+      target: null,
+      detail: `Generated ${created.length} handout licence key(s)`,
+      ip: clientIp(req),
+    });
+    res.status(201).json({
+      keys: created.map((record) => ({
+        id: record.id,
+        key: record.key,
+        status: record.status,
+        createdAt: record.createdAt,
+        createdBy: record.createdBy,
+        usedBy: record.usedBy,
+        usedAt: record.usedAt,
+        note: record.note,
+      })),
+    });
+  });
+
+  router.delete('/keys/:id', (req, res) => {
+    const record = getKey(req.params.id);
+    if (!record) {
+      res.status(404).json({ error: 'That licence key no longer exists.', code: 'NOT_FOUND' });
+      return;
+    }
+    if (record.status === 'USED') {
+      res.status(409).json({
+        error: 'This key is already active on a customer account. Suspend or revoke their licence instead.',
+        code: 'KEY_ALREADY_USED',
+      });
+      return;
+    }
+    updateKey(record.id, { status: 'REVOKED' });
+    addAudit({
+      actorId: req.auth!.user.id,
+      actorEmail: req.auth!.user.email,
+      action: 'license.key_cancelled',
+      target: record.id,
+      detail: `Cancelled handout licence key ${record.key}`,
+      ip: clientIp(req),
+    });
+    res.json({ key: { id: record.id, key: record.key, status: 'REVOKED' } });
   });
 
   router.get('/licenses', (_req, res) => {

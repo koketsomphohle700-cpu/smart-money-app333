@@ -137,6 +137,13 @@ export const api = {
   myPayments: () => request<{ payments: Payment[] }>('/api/payments/mine'),
   submitProof: (form: FormData) => request<ProofResult>('/api/payments/proof', { method: 'POST', body: form }),
 
+  /** Redeem a licence key issued by the owner; unlocks every premium feature. */
+  activateLicense: (key: string) =>
+    request<{ license: RawLicense; key: string }>('/api/license/activate', {
+      method: 'POST',
+      body: JSON.stringify({ key }),
+    }),
+
   scan: (form: FormData) => request<{ scan: ScanRecord; report: AnalysisReport }>('/api/scan', { method: 'POST', body: form }),
   scans: (limit = 20, offset = 0) =>
     request<{ scans: ScanRecord[]; total: number }>(`/api/scans?limit=${limit}&offset=${offset}`),
@@ -190,6 +197,27 @@ export const api = {
     request<{ license: RawLicense }>('/api/admin/licenses/assign', {
       method: 'POST',
       body: JSON.stringify({ userId, key }),
+    }),
+  adminKeys: () =>
+    request<{
+      keys: {
+        id: string;
+        key: string;
+        status: 'UNUSED' | 'USED' | 'REVOKED';
+        createdAt: string;
+        usedBy: string | null;
+        usedAt: string | null;
+        note: string;
+      }[];
+    }>('/api/admin/keys'),
+  generateKeys: (count = 1, note?: string) =>
+    request<{ keys: { id: string; key: string; status: string; createdAt: string; usedBy: string | null; usedAt: string | null }[] }>(
+      '/api/admin/keys',
+      { method: 'POST', body: JSON.stringify({ count, note }) },
+    ),
+  revokeKey: (id: string) =>
+    request<{ key: { id: string; key: string; status: string } }>(`/api/admin/keys/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     }),
   suspendLicense: (userId: string, reason: string) =>
     request<{ license: RawLicense }>(`/api/admin/licenses/${encodeURIComponent(userId)}/suspend`, {
