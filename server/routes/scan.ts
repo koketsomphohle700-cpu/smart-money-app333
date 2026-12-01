@@ -232,7 +232,7 @@ export function scanRouter(): Router {
   });
 
   router.get('/:id', requireUser, (req, res) => {
-    const record = getScanRecord(req.params.id);
+    const record = getScanRecord(String(req.params.id));
     if (!record) {
       res.status(404).json({ error: 'That analysis could not be found.', code: 'NOT_FOUND' });
       return;
@@ -252,7 +252,7 @@ export function scanRouter(): Router {
   });
 
   router.get('/:id/pdf', requireUser, async (req, res) => {
-    const record = getScanRecord(req.params.id);
+    const record = getScanRecord(String(req.params.id));
     const isOwner = record?.userId === req.auth!.user.id;
     const isAdmin = req.auth!.user.role === 'ADMIN';
     if (!record || (!isOwner && !isAdmin)) {

@@ -224,7 +224,7 @@ export function scoreConfidence(input: ConfidenceInput): ConfidenceBreakdown {
       trend,
       supportResistance,
       timeframeAlignment,
-      smc,
+      smc: smcFactors,
       liquidity,
     },
     disclaimer: DISCLAIMER,
