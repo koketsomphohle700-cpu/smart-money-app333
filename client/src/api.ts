@@ -123,6 +123,14 @@ export const api = {
     const raw = await request<RawSession>('/api/auth/login', { method: 'POST', body: JSON.stringify(body) });
     return { user: toUser(raw) as User };
   },
+  /** Administrator portal sign-in: the secret is verified server-side only. */
+  adminSignIn: async (password: string) => {
+    const raw = await request<RawSession>('/api/admin/session', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    });
+    return { user: toUser(raw) as User };
+  },
   logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
 
   paymentInstructions: () => request<PaymentInstructions>('/api/payments/instructions'),

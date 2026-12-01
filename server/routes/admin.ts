@@ -5,8 +5,10 @@ import {
   addAudit,
   adminMetrics,
   countScans,
+  createUser,
   findLicenseByKey,
   findLicenseByUser,
+  findUserByEmail,
   findUserById,
   getPayment,
   getSettings,
@@ -18,10 +20,13 @@ import {
   saveLicense,
   updatePayment,
   updateSettings,
+  updateUser,
   type LicenseRecord,
+  type UserRecord,
 } from '../db.js';
-import { requireAdmin } from '../auth.js';
-import { cleanText, clientIp, generateLicenseKey, newId } from '../security.js';
+import { issueSession, publicLicense, publicUser, requireAdmin } from '../auth.js';
+import { cleanText, clientIp, generateLicenseKey, hashPassword, newId, secretEquals } from '../security.js';
+import { adminPortalLimiter } from '../limits.js';
 import { proofDigest, safeProofPath } from './payment.js';
 
 const KEY_RE = /^[A-Z0-9][A-Z0-9-]{6,60}$/i;
@@ -69,8 +74,109 @@ function issueLifetimeLicense(options: {
   return saveLicense(record);
 }
 
+const portalSchema = z.object({ password: z.string().min(1).max(200) });
+
+/**
+ * Resolve the administrator account that owns portal sessions, creating it on
+ * first use so the owner can sign in before any customer exists.
+ */
+function ensureAdminAccount(portalPassword: string): UserRecord {
+  const preferred = config.adminEmail;
+  if (preferred) {
+    const existing = findUserByEmail(preferred);
+    if (existing) {
+      if (existing.role !== 'ADMIN') updateUser(existing.id, { role: 'ADMIN' });
+      return findUserByEmail(preferred) ?? existing;
+    }
+  }
+  const anyAdmin = listUsers().find((user) => user.role === 'ADMIN');
+  if (anyAdmin) return anyAdmin;
+
+  const now = new Date().toISOString();
+  const created = createUser({
+    id: newId('usr'),
+    fullName: 'Platform Owner',
+    email: preferred || 'owner@srintelligence.local',
+    whatsapp: '',
+    passwordHash: hashPassword(portalPassword),
+    role: 'ADMIN',
+    createdAt: now,
+    updatedAt: now,
+  });
+  addAudit({
+    actorId: null,
+    actorEmail: created.email,
+    action: 'admin.portal_bootstrapped',
+    target: created.id,
+    detail: 'Administrator account created by the admin portal sign-in',
+    ip: null,
+  });
+  return created;
+}
+
 export function adminRouter(): Router {
   const router = Router();
+
+  /**
+   * Administrator sign-in portal. The secret lives only in the server
+   * environment, is compared in constant time, is rate limited per IP and is
+   * never included in any response or client bundle.
+   */
+  router.post('/session', (req, res) => {
+    const ip = clientIp(req);
+    const expected = config.adminPortalPassword;
+    if (!expected) {
+      res.status(503).json({
+        error: 'Administrator sign-in is not configured on this server.',
+        code: 'ADMIN_PORTAL_DISABLED',
+      });
+      return;
+    }
+    if (!adminPortalLimiter.take(`admin-portal:${ip}`)) {
+      addAudit({
+        actorId: null,
+        actorEmail: 'admin-portal',
+        action: 'admin.portal_rate_limited',
+        target: null,
+        detail: 'Administrator sign-in rate limit reached',
+        ip,
+      });
+      res.status(429).json({
+        error: 'Too many administrator sign-in attempts. Please wait 15 minutes.',
+        code: 'RATE_LIMITED',
+      });
+      return;
+    }
+    const parsed = portalSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Enter the administrator password.', code: 'INVALID_INPUT' });
+      return;
+    }
+    if (!secretEquals(parsed.data.password, expected)) {
+      addAudit({
+        actorId: null,
+        actorEmail: 'admin-portal',
+        action: 'admin.portal_login_failed',
+        target: null,
+        detail: 'Incorrect administrator password',
+        ip,
+      });
+      res.status(401).json({ error: 'Incorrect administrator password.', code: 'INVALID_CREDENTIALS' });
+      return;
+    }
+    const admin = ensureAdminAccount(expected);
+    issueSession(req, res, admin);
+    addAudit({
+      actorId: admin.id,
+      actorEmail: admin.email,
+      action: 'admin.portal_login',
+      target: admin.id,
+      detail: 'Signed in through the administrator portal',
+      ip,
+    });
+    res.json({ user: publicUser(admin), license: publicLicense(findLicenseByUser(admin.id)) });
+  });
+
   router.use(requireAdmin);
 
   router.get('/metrics', (_req, res) => {
