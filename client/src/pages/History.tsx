@@ -39,7 +39,7 @@ export default function History() {
           <SectionHeading
             eyebrow="Analysis history"
             title="Your saved reports"
-            subtitle="Every scan is stored with its full report so you can revisit the setup, confidence breakdown and evidence."          />
+            lead="Every scan is stored with its full report so you can revisit the setup, confidence breakdown and evidence."          />
 
           {error && <p className="error-text">{error}</p>}
 

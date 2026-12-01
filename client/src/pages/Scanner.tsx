@@ -119,7 +119,7 @@ export default function Scanner() {
           <SectionHeading
             eyebrow="AI chart scanner"
             title="Scan your charts"
-            subtitle="Upload screenshots from multiple timeframes for genuine confluence. A single screenshot cannot establish hidden timeframe confirmation, and the report will say so."
+            lead="Upload screenshots from multiple timeframes for genuine confluence. A single screenshot cannot establish hidden timeframe confirmation, and the report will say so."
           />
 
           {licenceBlocked && (

@@ -81,7 +81,7 @@ export default function Pay() {
           <SectionHeading
             eyebrow="Step 2 of 3"
             title="Pay R100 once. Lifetime access."
-            subtitle="One payment, one permanent licence. No subscription and no renewal — your licence never expires once it is activated."
+            lead="One payment, one permanent licence. No subscription and no renewal — your licence never expires once it is activated."
           />
 
           <div className="grid grid-2" style={{ alignItems: 'start', marginTop: '2rem' }}>
