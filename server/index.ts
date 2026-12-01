@@ -9,6 +9,7 @@ import { authRouter } from './routes/auth.js';
 import { paymentRouter } from './routes/payment.js';
 import { scanRouter } from './routes/scan.js';
 import { adminRouter } from './routes/admin.js';
+import { licenseRouter } from './routes/license.js';
 
 const CSP = [
   "default-src 'self'",
@@ -105,6 +106,7 @@ export function createApp(): express.Express {
   app.use('/api/payments', paymentRouter());
   app.use('/api/scan', scanRouter());
   app.use('/api/scans', scanRouter());
+  app.use('/api/license', licenseRouter());
   app.use('/api/admin', adminRouter());
 
   app.use('/api', (_req, res) => {
