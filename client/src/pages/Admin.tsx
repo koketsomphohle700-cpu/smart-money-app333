@@ -32,6 +32,9 @@ export default function Admin() {
   const [metrics, setMetrics] = useState<AdminMetrics | null>(null);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [customers, setCustomers] = useState<CustomerRow[]>([]);
+  const [keys, setKeys] = useState<
+    { id: string; key: string; status: 'UNUSED' | 'USED' | 'REVOKED'; createdAt: string; usedBy: string | null; usedAt: string | null; note: string }[]
+  >([]);
   const [scans, setScans] = useState<ScanRecord[]>([]);
   const [audits, setAudits] = useState<AuditEntry[]>([]);
   const [geminiConfigured, setGeminiConfigured] = useState(false);
@@ -45,18 +48,20 @@ export default function Admin() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [m, p, c, s, a, settings] = await Promise.all([
+      const [m, p, c, s, a, settings, k] = await Promise.all([
         api.adminMetrics(),
         api.adminPayments(),
         api.adminCustomers(),
         api.adminScans(),
         api.adminAudits(),
         api.adminSettings(),
+        api.adminKeys(),
       ]);
       setMetrics(m.metrics);
       setGeminiConfigured(m.geminiConfigured);
       setPayments(p.payments);
       setCustomers(c.customers);
+      setKeys(k.keys);
       setScans(s.scans);
       setAudits(a.audits);
       setPortalUrl(settings.settings.licensePortalUrl);
@@ -287,6 +292,65 @@ export default function Admin() {
                 Lifetime licences are issued without an expiry date. Verification of a payment activates a permanent
                 licence automatically; you can also generate or assign a key from your own portal below.
               </p>
+              <div className="card stack-sm">
+                <div className="row-between wrap">
+                  <div className="stack-sm">
+                    <strong className="small">Handout licence keys</strong>
+                    <span className="tiny muted">
+                      Generate a key, send it to your customer, and they redeem it on their own Activate page. Each key
+                      activates once and grants permanent lifetime access with no expiry.
+                    </span>
+                  </div>
+                  <button
+                    className="btn btn-gold btn-sm"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(async () => {
+                        await api.generateKeys(1);
+                        await load();
+                      }, 'Licence key generated — send it to your customer.')
+                    }
+                  >
+                    Generate key
+                  </button>
+                </div>
+                {keys.length === 0 ? (
+                  <p className="tiny muted">No handout keys yet. Generate one to give a customer access.</p>
+                ) : (
+                  <div className="stack-sm">
+                    {keys.map((k) => (
+                      <div key={k.id} className="row-between wrap">
+                        <span className="mono small gold">{k.key}</span>
+                        <span className="tiny muted">
+                          {k.status === 'USED' ? `redeemed ${formatDate(k.usedAt)}` : k.status.toLowerCase()}
+                        </span>
+                        <div className="row gap-sm">
+                          <button
+                            className="btn btn-ghost btn-sm"
+                            onClick={() =>
+                              void run(async () => {
+                                await navigator.clipboard.writeText(k.key);
+                              }, 'Licence key copied.')
+                            }
+                          >
+                            Copy
+                          </button>
+                          {k.status === 'UNUSED' && (
+                            <button
+                              className="btn btn-ghost btn-sm"
+                              disabled={busy}
+                              onClick={() => void run(() => api.revokeKey(k.id), 'Licence key cancelled.')}
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               {customers
                 .filter((c) => c.license)
                 .map((customer) => (
