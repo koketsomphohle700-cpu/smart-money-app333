@@ -255,4 +255,27 @@ describe('commercial customer journey', () => {
       .field('ohlc', JSON.stringify(OHLC));
     expect(scan.status).toBe(403);
   });
+
+  // Pins the intended contract for the session bootstrap endpoint. The SPA loads
+  // api.me() and api.config() together on mount, so an anonymous /me must answer
+  // 200 with a null user; a 401 here would break the public config bootstrap and
+  // leave the pay page without bank details or price. Privileged surfaces are the
+  // ones that must reject anonymous callers.
+  it('serves /api/auth/me anonymously but keeps privileged routes closed', async () => {
+    const anonymous = request.agent(app);
+
+    const me = await anonymous.get('/api/auth/me');
+    expect(me.status).toBe(200);
+    expect(me.body.user).toBeNull();
+    expect(me.body.licenseActive).toBe(false);
+
+    const adminMetrics = await anonymous.get('/api/admin/metrics');
+    expect(adminMetrics.status).toBe(401);
+
+    const scan = await anonymous.post('/api/scan').field('instrument', 'XAUUSD');
+    expect(scan.status).toBe(401);
+
+    const history = await anonymous.get('/api/scans');
+    expect(history.status).toBe(401);
+  });
 });
