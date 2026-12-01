@@ -6,6 +6,7 @@ import { buildTradeSetup, confluenceSummary } from './setup.js';
 import { trendStrengthFrom } from './confidence.js';
 import {
   TIMEFRAMES,
+  sortTimeframes,
   type AnalysisReport,
   type Candle,
   type Direction,
@@ -131,12 +132,12 @@ export function analyzeMarket(input: AnalyzeInput): AnalyzeResult {
     warnings.push('No candle data and no screenshot analysis were available, so no market structure could be read.');
   }
 
-  const confluenceTimeframes = [
+  const confluenceTimeframes = sortTimeframes([
     ...new Set<Timeframe>([
       ...entries.map((entry) => entry.timeframe),
       ...(vision?.timeframes ?? []),
     ]),
-  ].sort((a, b) => TIMEFRAMES.indexOf(a) - TIMEFRAMES.indexOf(b));
+  ]);
 
   const bias: Direction =
     smc.structure.bias !== 'NEUTRAL' ? smc.structure.bias : (vision?.trend.direction ?? 'NEUTRAL');

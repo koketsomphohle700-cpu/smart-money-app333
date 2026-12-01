@@ -57,12 +57,12 @@ interface RawUser {
 }
 
 interface RawLicense {
-  id: string;
-  key: string;
-  status: 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
+  id?: string;
+  key: string | null;
+  status: 'NONE' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
   lifetime: boolean;
-  source: 'MANUAL' | 'PORTAL';
-  issuedAt: string;
+  source?: 'MANUAL' | 'PORTAL';
+  issuedAt: string | null;
   activatedAt: string | null;
   suspendedAt?: string | null;
   revokedAt?: string | null;
@@ -81,10 +81,11 @@ function toUser(raw: RawSession): User | null {
   const latest = raw.payments?.[0]?.status ?? null;
   const paymentStatus: User['paymentStatus'] =
     latest === 'VERIFIED' || latest === 'REJECTED' || latest === 'SUBMITTED' ? latest : 'NONE';
+  const license = raw.license && raw.license.status !== 'NONE' ? raw.license : null;
   return {
     ...raw.user,
-    license: raw.license ?? null,
-    licenseActive: Boolean(raw.licenseActive ?? (raw.license?.status === 'ACTIVE' && raw.license.lifetime)),
+    license,
+    licenseActive: Boolean(raw.licenseActive ?? (license?.status === 'ACTIVE' && license.lifetime)),
     paymentStatus,
     scans: 0,
   };

@@ -154,12 +154,12 @@ export interface User {
   role: 'CUSTOMER' | 'ADMIN';
   createdAt: string;
   license: {
-    id: string;
-    key: string;
-    status: 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
+    id?: string;
+    key: string | null;
+    status: 'NONE' | 'ACTIVE' | 'SUSPENDED' | 'REVOKED';
     lifetime: boolean;
-    source: 'MANUAL' | 'PORTAL';
-    issuedAt: string;
+    source?: 'MANUAL' | 'PORTAL';
+    issuedAt: string | null;
     activatedAt: string | null;
     suspendedAt?: string | null;
     revokedAt?: string | null;
