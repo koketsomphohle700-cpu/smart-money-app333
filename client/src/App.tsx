@@ -9,6 +9,7 @@ import Scanner from './pages/Scanner';
 import Report from './pages/Report';
 import History from './pages/History';
 import Admin from './pages/Admin';
+import AdminLogin from './pages/AdminLogin';
 import { Shell } from './components/Layout';
 
 function Loading() {
@@ -44,7 +45,7 @@ function Protected({ children, adminOnly = false }: { children: React.ReactNode;
   const { user, loading } = useSession();
   const location = useLocation();
   if (loading) return <Loading />;
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  if (!user) return <Navigate to={adminOnly ? '/admin/login' : '/login'} replace state={{ from: location.pathname }} />;
   if (adminOnly && user.role !== 'ADMIN') return <Navigate to="/app" replace />;
   return <>{children}</>;
 }
@@ -88,6 +89,7 @@ export default function App() {
           </Protected>
         }
       />
+      <Route path="/admin/login" element={<AdminLogin />} />
       <Route
         path="/admin"
         element={

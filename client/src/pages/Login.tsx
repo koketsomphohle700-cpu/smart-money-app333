@@ -67,6 +67,9 @@ export default function Login() {
             <p className="tiny muted">
               No account yet? <Link to="/register" className="gold">Create one for R100 lifetime access</Link>
             </p>
+            <p className="tiny muted">
+              Administrator? <Link to="/admin/login" className="gold">Open the admin portal</Link>
+            </p>
           </form>
         </div>
       </section>
